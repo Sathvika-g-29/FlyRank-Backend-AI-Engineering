@@ -18,12 +18,23 @@ def extract_books():
         html = cache_file.read_text(encoding="utf-8")
         soup = BeautifulSoup(html, "html.parser")
 
+        # Construct the URL of the current catalogue page
+        if page_number == 1:
+            page_url = BASE_URL
+        else:
+            page_url = urljoin(
+                BASE_URL,
+                f"catalogue/page-{page_number}.html"
+            )
+
         for book in soup.select("article.product_pod"):
             title_link = book.select_one("h3 a")
 
             title = title_link["title"]
             relative_url = title_link["href"]
-            product_url = urljoin(BASE_URL, relative_url)
+
+            # Resolve the book URL relative to its catalogue page
+            product_url = urljoin(page_url, relative_url)
 
             books.append({
                 "title": title,
@@ -38,7 +49,6 @@ if __name__ == "__main__":
     books = extract_books()
 
     print("Total books extracted:", len(books))
-    print("\nFirst 3 books:")
 
-    for book in books[:3]:
+    for book in books[19:22]:
         print(book)

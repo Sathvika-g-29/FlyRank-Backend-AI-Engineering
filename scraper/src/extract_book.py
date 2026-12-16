@@ -1,4 +1,4 @@
-
+\
 import re
 from bs4 import BeautifulSoup
 
@@ -9,7 +9,8 @@ def normalize_price(price_text):
     return float(numeric_value)
 
 
-def extract_book_fields(html):
+def extract_book_fields(html, product_url):
+    """Extract details from an individual book page."""
     soup = BeautifulSoup(html, "html.parser")
 
     # 1. Title
@@ -19,7 +20,6 @@ def extract_book_fields(html):
     price_text = soup.select_one("p.price_color").get_text(strip=True)
     price_text = price_text.replace("Â£", "£")
 
-    # Convert the price text into a numeric value
     price_gbp = normalize_price(price_text)
 
     # 3. Availability
@@ -27,7 +27,7 @@ def extract_book_fields(html):
         "p.instock.availability"
     ).get_text(" ", strip=True)
 
-    # 4. Rating: stored in the CSS class
+    # 4. Rating
     rating_element = soup.select_one("p.star-rating")
     rating_classes = rating_element.get("class", [])
 
@@ -38,6 +38,7 @@ def extract_book_fields(html):
 
     # 5. Description
     description_heading = soup.select_one("#product_description")
+
     description_element = (
         description_heading.find_next_sibling("p")
         if description_heading else None
@@ -50,6 +51,7 @@ def extract_book_fields(html):
 
     return {
         "title": title,
+        "product_url": product_url,
         "price_text": price_text,
         "price_gbp": price_gbp,
         "availability_text": availability_text,
@@ -66,7 +68,10 @@ if __name__ == "__main__":
 
     html = sample_file.read_text(encoding="utf-8")
 
-    result = extract_book_fields(html)
+    result = extract_book_fields(
+        html,
+        "https://books.toscrape.com/catalogue/sample-book/index.html"
+    )
 
     for key, value in result.items():
         print(f"{key}: {value}")
