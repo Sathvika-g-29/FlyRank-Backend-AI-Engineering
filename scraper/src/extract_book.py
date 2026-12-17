@@ -1,12 +1,7 @@
 \
-import re
 from bs4 import BeautifulSoup
 
 
-def normalize_price(price_text):
-    """Convert a price such as £51.77 into the number 51.77."""
-    numeric_value = re.sub(r"[^\d.]", "", price_text)
-    return float(numeric_value)
 
 
 def extract_book_fields(html, product_url):
@@ -20,8 +15,7 @@ def extract_book_fields(html, product_url):
     price_text = soup.select_one("p.price_color").get_text(strip=True)
     price_text = price_text.replace("Â£", "£")
 
-    price_gbp = normalize_price(price_text)
-
+    
     # 3. Availability
     availability_text = soup.select_one(
         "p.instock.availability"
@@ -53,7 +47,6 @@ def extract_book_fields(html, product_url):
         "title": title,
         "product_url": product_url,
         "price_text": price_text,
-        "price_gbp": price_gbp,
         "availability_text": availability_text,
         "rating_text": rating_text,
         "description": description
