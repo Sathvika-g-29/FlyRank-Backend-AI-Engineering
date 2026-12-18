@@ -21,38 +21,66 @@ session.headers.update(HEADERS)
 
 last_request_time = None
 
+RUN_STATS = {
+    "detail_pages_fetched": 0,
+    "detail_cache_hits": 0,
+    "failed_pages": []
+}
+
 
 def fetch_book_page(url, book_number):
-    """Fetch one book page and save its HTML."""
+    """Fetch one book page, retry temporary failures once, and cache it."""
 
     global last_request_time
 
     cache_file = CACHE_DIR / f"book-{book_number}.html"
 
-    # Reuse cached HTML if available
     if cache_file.exists():
         print(f"CACHE HIT: Book {book_number}")
+        RUN_STATS["detail_cache_hits"] += 1
         return cache_file.read_text(encoding="utf-8"), False
 
-    # Maintain at least 500 ms between real requests
-    if last_request_time is not None:
-        elapsed = time.monotonic() - last_request_time
+    for attempt in range(2):
 
-        if elapsed < 0.5:
-            time.sleep(0.5 - elapsed)
+        if last_request_time is not None:
+            elapsed = time.monotonic() - last_request_time
 
-    print(f"FETCH: Book {book_number}")
+            if elapsed < 0.5:
+                time.sleep(0.5 - elapsed)
 
-    response = session.get(url, timeout=15)
-    response.raise_for_status()
+        print(f"FETCH: Book {book_number} (attempt {attempt + 1})")
 
-    last_request_time = time.monotonic()
+        try:
+            response = session.get(url, timeout=15)
+            last_request_time = time.monotonic()
 
-    html = response.text
+            response.raise_for_status()
 
-    cache_file.write_text(html, encoding="utf-8")
+            RUN_STATS["detail_pages_fetched"] += 1
 
-    return html, True
+            html = response.text
+            cache_file.write_text(html, encoding="utf-8")
+
+            return html, True
+
+        except requests.exceptions.HTTPError as error:
+            status_code = error.response.status_code
+
+            if not 500 <= status_code < 600:
+                raise
+
+            if attempt == 1:
+                raise
+
+            print(f"Server error {status_code}. Retrying once...")
+
+        except requests.exceptions.Timeout:
+            if attempt == 1:
+                raise
+
+            print("Request timed out. Retrying once...")
+
+    return None, False
 
 
 def extract_all_book_details():
@@ -63,22 +91,45 @@ def extract_all_book_details():
 
     for book_number, book in enumerate(books, start=1):
 
-        html, was_fetched = fetch_book_page(
-            book["product_url"],
-            book_number
-        )
+        try:
+            html, was_fetched = fetch_book_page(
+                book["product_url"],
+                book_number
+            )
 
-        record = extract_book_fields(
-            html,
-            book["product_url"]
-        )
+            record = extract_book_fields(
+                html,
+                book["product_url"]
+            )
 
-        record["source_page"] = book["source_page"]
-        record["fetched_at"] = datetime.now(
-            timezone.utc
-        ).isoformat()
+            record["source_page"] = book["source_page"]
+            record["fetched_at"] = datetime.now(
+                timezone.utc
+            ).isoformat()
 
-        all_records.append(record)
+            all_records.append(record)
+
+        except requests.exceptions.RequestException as error:
+            print(f"FAILED: Book {book_number}: {error}")
+
+            RUN_STATS["failed_pages"].append({
+                "book_number": book_number,
+                "url": book["product_url"],
+                "reason": str(error)
+            })
+
+            continue
+
+        except Exception as error:
+            print(f"EXTRACTION ERROR: Book {book_number}: {error}")
+
+            RUN_STATS["failed_pages"].append({
+                "book_number": book_number,
+                "url": book["product_url"],
+                "reason": str(error)
+            })
+
+            continue
 
     return all_records
 
@@ -87,6 +138,9 @@ if __name__ == "__main__":
     records = extract_all_book_details()
 
     print("\nTotal detail records:", len(records))
+    print("Detail pages fetched:", RUN_STATS["detail_pages_fetched"])
+    print("Detail cache hits:", RUN_STATS["detail_cache_hits"])
+    print("Failed pages:", len(RUN_STATS["failed_pages"]))
 
     if records:
         print("\nFirst book record:")
